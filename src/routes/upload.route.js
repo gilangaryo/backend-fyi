@@ -14,9 +14,23 @@ const ensureDir = (dir) => {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 };
 
+const SAFE_NAME = /^[a-zA-Z0-9_-]+$/;
+const SAFE_FILE = /^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i;
+
+// Hanya nama folder sederhana (tanpa "/", "\" atau "..")
+const getFolder = (req) => {
+    const folder = req.query.folder || "misc";
+    return typeof folder === "string" && SAFE_NAME.test(folder) ? folder : null;
+};
+
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        const folder = req.query.folder || "misc";
+        const folder = getFolder(req);
+        if (!folder) {
+            const error = new Error("Invalid folder");
+            error.status = 400;
+            return cb(error);
+        }
         const dir = path.join(baseDir, folder);
         ensureDir(dir);
         cb(null, dir);
@@ -65,7 +79,7 @@ router.post(
 
             fs.unlinkSync(tempPath);
 
-            const folder = req.query.folder || "misc";
+            const folder = getFolder(req);
             const fileUrl = `/api/uploads/${folder}/${req.file.filename}`;
 
             res.json({
@@ -89,7 +103,7 @@ router.post(
 );
 
 router.delete("/", requireAuth, requireAdmin, (req, res) => {
-    const folder = req.query.folder || "misc";
+    const folder = getFolder(req);
     const filename = req.query.filename;
 
     if (!filename) {
@@ -98,7 +112,18 @@ router.delete("/", requireAuth, requireAdmin, (req, res) => {
             .json({ success: false, message: "Filename is required" });
     }
 
+    if (!folder || typeof filename !== "string" || !SAFE_FILE.test(filename)) {
+        return res
+            .status(400)
+            .json({ success: false, message: "Invalid folder or filename" });
+    }
+
     const filePath = path.join(baseDir, folder, filename);
+    if (!filePath.startsWith(baseDir + path.sep)) {
+        return res
+            .status(400)
+            .json({ success: false, message: "Invalid path" });
+    }
 
     if (!fs.existsSync(filePath)) {
         return res
